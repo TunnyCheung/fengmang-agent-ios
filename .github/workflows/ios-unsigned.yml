@@ -21,17 +21,18 @@ jobs:
       - name: Sync iOS (copy web assets + pod install)
         run: npx cap sync ios
 
-      - name: Build unsigned archive
+      - name: Build unsigned app
         working-directory: ios/App
         run: |
           xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos \
-            -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            archive
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+            build
 
       - name: Package unsigned IPA
         run: |
-          APP="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP"
           mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qry 锋芒Agent-unsigned.ipa Payload
