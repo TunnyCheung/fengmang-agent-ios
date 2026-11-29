@@ -2,7 +2,15 @@ name: Diag
 on:
   workflow_dispatch:
 jobs:
-  hello:
+  linux:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "hello from ubuntu"
+      - run: echo "hello linux"
+  mac139:
+    runs-on: macos-13
+    steps:
+      - run: echo "hello macos-13"
+  mac14:
+    runs-on: macos-14
+    steps:
+      - run: echo "hello macos-14"
