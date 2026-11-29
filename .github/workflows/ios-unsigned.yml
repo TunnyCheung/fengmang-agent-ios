@@ -19,6 +19,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Select Xcode 15
+        run: |
+          if compgen -G "/Applications/Xcode_15*.app" > /dev/null; then
+            sudo xcode-select -s "$(ls -d /Applications/Xcode_15*.app | sort -V | tail -1)"
+          fi
+          xcodebuild -version
+
       - name: Sync iOS (copy web assets + pod install)
         run: npx cap sync ios
 
