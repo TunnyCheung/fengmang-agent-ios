@@ -367,7 +367,19 @@ function parseNodeShow(data) {
     status,
     generation: {
       prompt: generation.prompt || '',
+      mode: generation.mode || '',
+      model: generation.model || '',
+      ratio: generation.ratio || '',
+      resolution: generation.resolution || '',
+      durationSeconds: generation.durationSeconds || 0,
       outputCount: generation.outputCount || 0,
+      references: Array.isArray(generation.references)
+        ? generation.references.map((r) => ({
+            kind: (r && r.kind) || '',
+            id: (r && r.id) || '',
+            type: (r && r.type) || '',
+          }))
+        : [],
     },
     resources: items,
   };
@@ -609,6 +621,61 @@ const routes = {
     }
     if (!files.length) throw new Error('即梦返回成功但没有可下载文件');
     return { ok: true, data: { files } };
+  },
+
+  /* 历史视频列表：当前画布下已成功生成的视频节点（复用入口）。 */
+  'GET /api/node/history': async (body, query) => {
+    const projectId = query.get('projectId') || (await ensureCanvas());
+    const limit = Math.min(Math.max(parseInt(query.get('limit') || '10', 10) || 10, 1), 50);
+    const data = await runCli(
+      ['node', 'ls', '--project-id', projectId, '--type', 'video', '--status', 'success', '--limit', String(limit)],
+      { timeoutMs: 60000 },
+    );
+    const items = ((data && data.items) || []).map((n) => ({
+      nodeId: (n && n.nodeId) || '',
+      title: (n && n.title) || '',
+      type: (n && n.type) || 'video',
+      status: (n && n.status) || '',
+      createdAt: (n && n.createdAt) || 0,
+    })).filter((n) => n.nodeId);
+    return { ok: true, data: { items } };
+  },
+
+  /* 读取一条历史视频的生成参数，并把参考图取回到 /media 供前端直接预览/复用。 */
+  'POST /api/node/params': async (body) => {
+    const projectId = body.projectId || (await ensureCanvas());
+    const nodeId = body.nodeId || '';
+    if (!nodeId) throw new Error('缺少 nodeId');
+    const status = await nodeStatus(projectId, nodeId);
+    const generation = status.generation || {};
+    if (!generation.prompt && !(generation.references || []).length) {
+      throw new Error('这条素材没有可复用的生成参数');
+    }
+    const references = [];
+    for (const ref of generation.references || []) {
+      if (String(ref.kind).toLowerCase() !== 'resource') continue;
+      if (String(ref.type).toLowerCase() !== 'image') continue;
+      try {
+        const file = await downloadResource(projectId, ref.id, 'png');
+        references.push({
+          resourceId: ref.id,
+          name: path.basename(file),
+          url: '/media/' + path.basename(file),
+        });
+      } catch (_) { /* 单张参考图失败不阻断参数复用 */ }
+    }
+    return {
+      ok: true,
+      data: {
+        prompt: generation.prompt || '',
+        model: generation.model || '',
+        mode: generation.mode || '',
+        ratio: generation.ratio || '',
+        resolution: generation.resolution || '',
+        duration: generation.durationSeconds || 0,
+        references,
+      },
+    };
   },
 
   'POST /api/ark/tts': async (body) => {

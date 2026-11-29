@@ -307,6 +307,9 @@ const videoState = {
   running: false,
   node: null,
   files: [],
+  history: [],
+  historyLoaded: false,
+  historyLoading: false,
 };
 
 function videoModels() {
@@ -352,6 +355,14 @@ function renderVideo() {
         </div>
       </div>
 
+      <div class="card">
+        <div class="row-between">
+          <h4 style="margin:0">历史视频 · 复用</h4>
+          <button class="ghost-btn" id="v-history-refresh">刷新</button>
+        </div>
+        <div class="list" id="v-history-list"></div>
+      </div>
+
       <div class="section" id="v-progress" ${videoState.running || videoState.node ? '' : 'hidden'}>
         <div class="card">
           <div class="row-between"><span id="v-status"></span><span class="muted small" id="v-credit"></span></div>
@@ -382,11 +393,17 @@ function renderVideo() {
   $('#v-duration').addEventListener('input', (e) => { videoState.duration = parseInt(e.target.value || '5', 10); });
   $('#v-count').addEventListener('input', (e) => { videoState.count = parseInt(e.target.value || '1', 10); });
   $('#v-run').addEventListener('click', runVideo);
+  $('#v-history-refresh').addEventListener('click', () => {
+    videoState.historyLoaded = false;
+    loadVideoHistory(true);
+  });
   renderRefs('v-refs', 'video');
   renderModes('v-modes', model, videoState.mode, (m) => { videoState.mode = m; });
   renderOptions('v-ratio', mode, '--ratio', videoState.ratio);
   renderOptions('v-resolution', mode, '--resolution', videoState.resolution);
   if (videoState.files.length) renderFiles('v-files', videoState.files, 'video');
+  renderVideoHistory();
+  if (!videoState.historyLoaded && store.auth.loggedIn) loadVideoHistory();
 }
 
 function setVideoModel(id) {
@@ -513,7 +530,89 @@ async function runVideo() {
     toast('生成失败：' + e.message, 4000);
   } finally {
     videoState.running = false;
+    videoState.historyLoaded = false;
     render();
+  }
+}
+
+function renderVideoHistory() {
+  const box = $('#v-history-list');
+  if (!box) return;
+  if (videoState.historyLoading) {
+    box.innerHTML = '<div class="muted small">加载中…</div>';
+    return;
+  }
+  const items = videoState.history || [];
+  if (!items.length) {
+    box.innerHTML = '<div class="muted small">暂无历史视频，生成成功后会自动出现在这里</div>';
+    return;
+  }
+  box.innerHTML = items.map((h) => {
+    const title = h.title || ('视频 ' + String(h.nodeId || '').slice(-6));
+    const sub = (h.createdAt && new Date(h.createdAt).getFullYear() > 1970)
+      ? new Date(h.createdAt).toLocaleString()
+      : (h.nodeId || '');
+    return `<div class="list-item">
+      <div class="thumb">🎬</div>
+      <div class="meta"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>
+      <button class="ghost-btn" data-reuse="${esc(h.nodeId)}">复用</button>
+    </div>`;
+  }).join('');
+  $$('button[data-reuse]', box).forEach((b) => {
+    b.addEventListener('click', () => reuseVideoNode(b.dataset.reuse));
+  });
+}
+
+async function loadVideoHistory(force) {
+  if (videoState.historyLoading || !store.auth.loggedIn) return;
+  videoState.historyLoading = true;
+  renderVideoHistory();
+  try {
+    const r = await api('GET', '/api/node/history?limit=10');
+    videoState.history = (r.data && r.data.items) || [];
+    videoState.historyLoaded = true;
+  } catch (e) {
+    if (force) toast('历史视频加载失败：' + e.message, 3000);
+  } finally {
+    videoState.historyLoading = false;
+    renderVideoHistory();
+  }
+}
+
+async function reuseVideoNode(nodeId) {
+  if (!store.auth.loggedIn) { openLogin(); return; }
+  toast('正在读取历史参数…');
+  try {
+    const r = await api('POST', '/api/node/params', {
+      projectId: store.canvas.projectId,
+      nodeId,
+    });
+    const d = r.data || {};
+    if (!d.prompt && !(d.references || []).length) throw new Error('没有可复用的参数');
+    videoState.prompt = d.prompt || '';
+    const models = videoModels();
+    const model = models.find((m) => m.model === d.model);
+    if (model) {
+      videoState.model = d.model;
+      const names = [...new Set((model.modes || []).map((m) => m.name))];
+      videoState.mode = (d.mode && names.includes(d.mode)) ? d.mode : (names[0] || videoState.mode);
+      const modeObj = (model.modes || []).find((m) => m.name === videoState.mode) || model.modes[0];
+      const ratios = valuesOf(modeObj, '--ratio');
+      const reses = valuesOf(modeObj, '--resolution');
+      if (d.ratio && (!ratios.length || ratios.includes(d.ratio))) videoState.ratio = d.ratio;
+      if (d.resolution && (!reses.length || reses.includes(d.resolution))) videoState.resolution = d.resolution;
+    }
+    if (d.duration > 0) videoState.duration = Math.min(30, Math.max(1, Math.floor(d.duration)));
+    videoState.refs = (d.references || []).map((ref, i) => ({
+      resourceId: ref.resourceId,
+      name: ref.name || ('ref_' + (i + 1) + '.png'),
+      preview: ref.url,
+    }));
+    videoState.files = [];
+    render();
+    toast('已载入历史参数' + (videoState.refs.length ? ('，' + videoState.refs.length + ' 张参考图') : ''), 3000);
+  } catch (e) {
+    toast('复用失败：' + e.message, 4000);
   }
 }
 

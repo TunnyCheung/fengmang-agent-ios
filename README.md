@@ -72,7 +72,8 @@ node server.js
 ## 接口清单（后端）
 
 - 即梦：`/api/auth/status|account|login|wait|logout`、`/api/models`、`/api/canvas/current|ls`、
-  `/api/upload`、`/api/node/image|video`、`/api/node/status`、`/api/node/download`
+  `/api/upload`、`/api/node/image|video`、`/api/node/status`、`/api/node/download`、
+  `/api/node/history`（历史视频列表）、`/api/node/params`（复用提示词与参考图）
 - 豆包语音：`/api/ark/tts`
 - 方舟：`/api/ark/image`、`/api/ark/video`（POST/GET）、`/api/ark/chat`
 - 媒体：`/media/<文件名>`
