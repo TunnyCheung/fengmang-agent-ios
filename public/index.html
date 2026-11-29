@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="锋芒Agent" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <title>锋芒Agent</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">锋</div>
+        <div>
+          <div class="brand-name">锋芒Agent</div>
+          <div class="brand-sub" id="auth-line">正在连接…</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button class="chip" id="account-chip" hidden></button>
+        <button class="icon-btn" id="login-btn" title="账号">👤</button>
+      </div>
+    </header>
+
+    <main id="view"></main>
+
+    <nav class="tabbar" id="tabbar">
+      <button class="tab active" data-tab="video"><span class="tab-ico">🎬</span><span>视频</span></button>
+      <button class="tab" data-tab="image"><span class="tab-ico">🖼️</span><span>图片</span></button>
+      <button class="tab" data-tab="audio"><span class="tab-ico">🎙️</span><span>音频</span></button>
+      <button class="tab" data-tab="assets"><span class="tab-ico">📁</span><span>资产</span></button>
+      <button class="tab" data-tab="settings"><span class="tab-ico">⚙️</span><span>设置</span></button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- 登录弹窗 -->
+  <div class="sheet" id="login-sheet" hidden>
+    <div class="sheet-mask" data-close="login-sheet"></div>
+    <div class="sheet-card">
+      <h3>登录即梦</h3>
+      <p class="muted" id="login-hint">生成视频/图片需要登录即梦账号。点击下方链接在浏览器完成授权。</p>
+      <a id="login-link" class="login-link" target="_blank" rel="noopener" hidden>打开授权页</a>
+      <div class="code-row" id="login-code-row" hidden>
+        <span class="muted">用户码</span>
+        <code id="login-code"></code>
+        <button class="ghost-btn" id="copy-code">复制</button>
+      </div>
+      <div class="spinner" id="login-spinner" hidden></div>
+      <p class="muted small" id="login-status"></p>
+      <div class="sheet-actions">
+        <button class="ghost-btn" data-close="login-sheet">关闭</button>
+        <button class="primary-btn" id="login-start">开始登录</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

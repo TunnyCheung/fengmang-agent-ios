@@ -1,0 +1,8 @@
+node_modules/
+outputs/
+tmp/
+build/
+*.log
+ios/App/Pods/
+ios/App/App/public/
+ios/App/build/

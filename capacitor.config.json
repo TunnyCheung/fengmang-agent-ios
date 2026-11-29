@@ -1,0 +1,8 @@
+{
+  "appId": "com.fengmang.agent",
+  "appName": "锋芒Agent",
+  "webDir": "public",
+  "ios": {
+    "contentInset": "always"
+  }
+}
