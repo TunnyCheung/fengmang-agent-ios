@@ -78,6 +78,11 @@ node server.js
 - 方舟：`/api/ark/image`、`/api/ark/video`（POST/GET）、`/api/ark/chat`
 - 媒体：`/media/<文件名>`
 
+## 已同步 Android 功能
+
+- 历史视频复用：视频页「历史视频 · 复用」读回提示词/模型/比例/分辨率/时长与参考图，参考图复用原 resourceId 不重复上传。
+- 批量生成（对齐 Android v2.1.x）：多批次素材分组 + 提示词 `【批量N】` 标记；每轮从各批次各取 1 个素材，按「最少批次素材数」循环生成并收集成片，素材多的批次随机抽取。批量由前端编排，复用现有 `/api/node/video|status|download` 与 `/api/upload`，无需新增后端接口。
+
 ## 生成 `.ipa`（原生 App，个人侧载）
 
 本项目已内置 Capacitor iOS 工程（`ios/`）和云端编译工作流。编译和签名必须用 macOS，
@@ -126,5 +131,6 @@ git push -u origin main
 ## 验证状态
 
 后端与 PWA 已在 Windows 本机验证：`version` / `auth status` / `auth account` /
-`model ls` / `canvas ls` 等免费接口端到端正常；视频/图片真实生成会消耗即梦积分，未在
-交付时代跑，由用户在手机上点一次确认。
+`model ls` / `canvas ls` / `node/history` / `node/params` 等免费接口端到端正常；
+视频页批量卡片用无头浏览器验证渲染与交互（加批次→`【批量1】`、插入标签→提示词出现标签）均无报错。
+视频/图片/批量真实生成会消耗即梦积分，未在交付时代跑，由用户在手机上点一次确认。

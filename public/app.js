@@ -312,6 +312,146 @@ const videoState = {
   historyLoading: false,
 };
 
+/* ---------- 批量生成（对齐 Android v2.1.x）---------- */
+
+const batchState = {
+  groups: [],      // [{ index:1, refs:[{dataUrl,name,resourceId?}] }]
+  running: false,
+  done: 0,
+  total: 0,
+  label: '',
+  files: [],
+};
+
+const BATCH_TAG_RE = /(?:【\s*批量\s*(\d*)\s*】|\[\s*批量\s*(\d*)\s*\])/g;
+
+function stripBatchTags(text) {
+  return String(text || '')
+    .replace(BATCH_TAG_RE, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function batchRuns() {
+  const gs = batchState.groups;
+  if (!gs.length || gs.some((g) => !g.refs.length)) return 0;
+  return Math.min(...gs.map((g) => g.refs.length));
+}
+
+function nextBatchIndex() {
+  const used = new Set(batchState.groups.map((g) => g.index));
+  for (let i = 1; i <= 9; i++) if (!used.has(i)) return i;
+  return 0;
+}
+
+function addBatchGroup() {
+  if (batchState.running) { toast('批量生成进行中'); return; }
+  const idx = nextBatchIndex();
+  if (!idx) { toast('最多 9 个批次'); return; }
+  batchState.groups.push({ index: idx, refs: [] });
+  batchState.groups.sort((a, b) => a.index - b.index);
+  render();
+}
+
+function removeBatchGroup(idx) {
+  if (batchState.running) { toast('批量生成进行中'); return; }
+  batchState.groups = batchState.groups.filter((g) => g.index !== idx);
+  render();
+}
+
+function clearBatchGroup(idx) {
+  if (batchState.running) { toast('批量生成进行中'); return; }
+  const g = batchState.groups.find((x) => x.index === idx);
+  if (g) g.refs = [];
+  render();
+}
+
+function insertBatchTag(idx) {
+  if (batchState.running) { toast('批量生成进行中'); return; }
+  const tag = '【批量' + idx + '】';
+  if (videoState.prompt.includes(tag)) { toast(tag + ' 已在提示词中'); return; }
+  videoState.prompt = (videoState.prompt.trim() ? videoState.prompt.trimEnd() + '\n' : '') + tag;
+  render();
+  toast('已插入 ' + tag);
+}
+
+function pickBatchRefs(idx) {
+  if (batchState.running) { toast('批量生成进行中'); return; }
+  const g = batchState.groups.find((x) => x.index === idx);
+  if (!g) return;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.multiple = true;
+  input.onchange = async () => {
+    for (const file of Array.from(input.files || [])) {
+      const dataUrl = await readFileAsDataUrl(file);
+      g.refs.push({ dataUrl, name: file.name });
+    }
+    toast('批量' + idx + ' 已选 ' + g.refs.length + ' 个素材');
+    render();
+  };
+  input.click();
+}
+
+function batchCardHtml() {
+  const running = batchState.running;
+  const runs = batchRuns();
+  const groupsHtml = batchState.groups.length
+    ? batchState.groups.map((g) => {
+        const thumbs = g.refs.map((r, i) => `<div class="ref-item"><img src="${esc(r.dataUrl)}" alt=""><span class="del" data-del-batch="${g.index}" data-del-i="${i}">✕</span></div>`).join('');
+        return `<div class="batch-group">
+          <div class="row-between">
+            <span class="batch-tag">【批量${g.index}】</span>
+            <span class="row">
+              <button class="ghost-btn" style="padding:5px 9px;font-size:12px" data-tag-batch="${g.index}" ${running ? 'disabled' : ''}>插入标签</button>
+              <button class="ghost-btn" style="padding:5px 9px;font-size:12px" data-clear-batch="${g.index}" ${running ? 'disabled' : ''}>清空</button>
+              <button class="ghost-btn danger-btn" style="padding:5px 9px;font-size:12px" data-remove-batch="${g.index}" ${running ? 'disabled' : ''}>删除</button>
+            </span>
+          </div>
+          <div class="refs" style="margin-top:6px">
+            ${thumbs}
+            <button class="ref-add" data-add-batch="${g.index}" ${running ? 'disabled' : ''}>+</button>
+          </div>
+        </div>`;
+      }).join('')
+    : '<div class="muted small">还没有批次，点右上角「＋ 批次」添加。</div>';
+  return `<div class="card">
+    <div class="row-between">
+      <h4 style="margin:0">批量生成</h4>
+      <button class="ghost-btn" id="v-batch-add" ${running || batchState.groups.length >= 9 ? 'disabled' : ''}>＋ 批次</button>
+    </div>
+    <div class="muted small" style="margin:6px 0 10px">每轮从各批次各取 1 个素材，生成「最少批次素材数」条视频；提示词可插入【批量N】做标记（提交前自动去除）。</div>
+    <div id="v-batch-groups">${groupsHtml}</div>
+    <div class="muted small mt" id="v-batch-summary">${batchState.groups.length ? (runs ? `将生成 ${runs} 条（各批次最少 ${runs} 个素材）` : '有批次还没有素材') : ''}</div>
+    <div class="section" id="v-batch-progress" ${(running || batchState.label) ? '' : 'hidden'}>
+      <div class="progress"><div class="progress-bar"><i></i></div></div>
+      <div class="muted small" id="v-batch-status">${esc(batchState.label || '')}</div>
+    </div>
+    <button class="primary-btn mt" id="v-batch-run" ${(!batchState.groups.length || running || !runs || videoState.running) ? 'disabled' : ''}>${running ? '批量生成中…' : (runs ? `批量生成 ${runs} 条` : '批量生成')}</button>
+    <div class="result-grid cols-2 mt" id="v-batch-files"></div>
+  </div>`;
+}
+
+function bindBatch() {
+  const add = $('#v-batch-add');
+  if (add) add.addEventListener('click', addBatchGroup);
+  $$('[data-add-batch]').forEach((b) => b.addEventListener('click', () => pickBatchRefs(parseInt(b.dataset.addBatch, 10))));
+  $$('[data-tag-batch]').forEach((b) => b.addEventListener('click', () => insertBatchTag(parseInt(b.dataset.tagBatch, 10))));
+  $$('[data-clear-batch]').forEach((b) => b.addEventListener('click', () => clearBatchGroup(parseInt(b.dataset.clearBatch, 10))));
+  $$('[data-remove-batch]').forEach((b) => b.addEventListener('click', () => removeBatchGroup(parseInt(b.dataset.removeBatch, 10))));
+  $$('[data-del-batch]').forEach((b) => b.addEventListener('click', () => {
+    const idx = parseInt(b.dataset.delBatch, 10);
+    const i = parseInt(b.dataset.delI, 10);
+    const g = batchState.groups.find((x) => x.index === idx);
+    if (g) { g.refs.splice(i, 1); render(); }
+  }));
+  const run = $('#v-batch-run');
+  if (run) run.addEventListener('click', runBatchVideo);
+  const filesBox = $('#v-batch-files');
+  if (filesBox && batchState.files.length) renderFiles('v-batch-files', batchState.files, 'video');
+}
+
 function videoModels() {
   return store.models.video || [];
 }
@@ -355,6 +495,8 @@ function renderVideo() {
         </div>
       </div>
 
+      ${batchCardHtml()}
+
       <div class="card">
         <div class="row-between">
           <h4 style="margin:0">历史视频 · 复用</h4>
@@ -377,7 +519,7 @@ function renderVideo() {
         </div>
       </div>
 
-      <button class="primary-btn" id="v-run">${videoState.running ? '生成中…' : '生成视频'}</button>
+      <button class="primary-btn" id="v-run" ${(videoState.running || batchState.running) ? 'disabled' : ''}>${videoState.running ? '生成中…' : (batchState.running ? '批量进行中…' : '生成视频')}</button>
     </div>
   `;
 
@@ -404,6 +546,7 @@ function renderVideo() {
   if (videoState.files.length) renderFiles('v-files', videoState.files, 'video');
   renderVideoHistory();
   if (!videoState.historyLoaded && store.auth.loggedIn) loadVideoHistory();
+  bindBatch();
 }
 
 function setVideoModel(id) {
@@ -500,7 +643,7 @@ async function uploadRefs(refs) {
 }
 
 async function runVideo() {
-  if (videoState.running) return;
+  if (videoState.running || batchState.running) return;
   if (!store.auth.loggedIn) { openLogin(); toast('请先登录即梦'); return; }
   if (!videoState.prompt.trim()) { toast('请输入提示词'); return; }
   videoState.running = true;
@@ -533,6 +676,120 @@ async function runVideo() {
     videoState.historyLoaded = false;
     render();
   }
+}
+
+/* ---------- 批量生成执行 ---------- */
+
+async function runBatchVideo() {
+  if (batchState.running) return;
+  if (videoState.running) { toast('单条生成进行中'); return; }
+  if (!store.auth.loggedIn) { openLogin(); toast('请先登录即梦'); return; }
+  const runs = batchRuns();
+  if (!runs) { toast('先给每个批次选素材'); return; }
+  const promptClean = stripBatchTags(videoState.prompt);
+  if (!promptClean) { toast('先写提示词'); return; }
+
+  const model = modelById(videoModels(), videoState.model);
+  const modeMeta = model ? (model.modes.find((m) => m.name === videoState.mode) || model.modes[0]) : null;
+  const maxRefs = (modeMeta && modeMeta.references && modeMeta.references.max) || 14;
+
+  batchState.running = true;
+  batchState.done = 0;
+  batchState.total = runs;
+  batchState.files = [];
+  batchState.label = `准备提交 ${runs} 条`;
+  render();
+
+  // 素材多的批次随机抽到 runs 个（对齐 Android：多出的随机抽取）
+  const sampled = batchState.groups.map((g) => {
+    const arr = g.refs.slice();
+    if (arr.length > runs) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr.slice(0, runs);
+    }
+    return arr;
+  });
+
+  let done = 0, failed = 0;
+  try {
+    for (let i = 0; i < runs; i++) {
+      setBatchStatus(`第 ${i + 1}/${runs} 条 · 上传素材`);
+      const roundRefs = sampled.map((arr) => arr[i]).filter(Boolean);
+      const allRefs = [...roundRefs, ...videoState.refs];
+      const refIds = [];
+      for (const r of allRefs) {
+        if (r.resourceId) { refIds.push(r.resourceId); continue; }
+        if (!r.dataUrl) continue;
+        const up = await api('POST', '/api/upload', { base64: r.dataUrl, name: r.name || 'ref.jpg', projectId: store.canvas.projectId });
+        r.resourceId = up.data.resourceId;
+        refIds.push(r.resourceId);
+      }
+      const finalRefs = refIds.slice(0, maxRefs);
+      const mode = finalRefs.length > 2 ? 'm2v' : (finalRefs.length > 0 ? 'first_last_frame' : 't2v');
+      const sub = await api('POST', '/api/node/video', {
+        projectId: store.canvas.projectId,
+        model: videoState.model,
+        mode,
+        prompt: promptClean,
+        ratio: videoState.ratio,
+        resolution: videoState.resolution,
+        duration: videoState.duration,
+        count: 1,
+        refs: finalRefs,
+      });
+      const files = await pollRoundFiles(sub.data, (msg) => setBatchStatus(`第 ${i + 1}/${runs} 条 · ${msg}`));
+      batchState.files.push(...files);
+      done += 1;
+      batchState.done = done;
+      setBatchStatus(`第 ${i + 1}/${runs} 条 · 完成 ✓`);
+      if (i < runs - 1) await sleep(4000);
+    }
+    batchState.label = `完成：成功 ${done} 条` + (failed ? ` · 失败 ${failed} 条` : '');
+  } catch (e) {
+    failed += 1;
+    batchState.label = `已中断：成功 ${done} 条${failed ? ' · 失败 ' + failed : ''}（${e.message}）`;
+    toast('批量中断：' + e.message, 4000);
+  } finally {
+    batchState.running = false;
+    videoState.historyLoaded = false;
+    render();
+    toast(batchState.label, 4500);
+  }
+}
+
+function setBatchStatus(msg) {
+  const el = document.getElementById('v-batch-status');
+  if (el) el.textContent = msg;
+}
+
+async function pollRoundFiles(submission, onStatus) {
+  const { projectId, nodeId } = submission;
+  let elapsed = 0;
+  while (true) {
+    await sleep(4000);
+    elapsed += 4;
+    let st;
+    try {
+      const r = await api('GET', `/api/node/status?projectId=${encodeURIComponent(projectId)}&nodeId=${encodeURIComponent(nodeId)}`);
+      st = r.data;
+    } catch (e) {
+      onStatus(e.message);
+      continue;
+    }
+    const resources = st.resources || [];
+    const doneCount = resources.filter((x) => ['success', 'succeeded'].includes(String(x.status).toLowerCase())).length;
+    const failCount = resources.filter((x) => ['failed', 'canceled', 'cancelled'].includes(String(x.status).toLowerCase())).length;
+    onStatus(`生成中 ${elapsed}s · 完成 ${doneCount}`);
+    if (failCount && doneCount === 0) throw new Error('生成失败，请检查提示词或账号状态');
+    if (doneCount >= 1) break;
+    if (elapsed > 1800) throw new Error('等待结果超时');
+  }
+  onStatus('取回成片…');
+  const dl = await api('POST', '/api/node/download', { projectId, nodeId, preferType: 'video' });
+  return (dl.data && dl.data.files) || [];
 }
 
 function renderVideoHistory() {
