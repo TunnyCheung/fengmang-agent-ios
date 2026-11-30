@@ -332,6 +332,29 @@ function stripBatchTags(text) {
     .trim();
 }
 
+function batchTag(idx) {
+  return '【批量' + idx + '】';
+}
+
+// 有素材但提示词里缺标签的批次
+function batchMissingTags() {
+  const text = String(videoState.prompt || '');
+  return batchState.groups
+    .filter((g) => g.refs.length && !text.includes(batchTag(g.index)))
+    .map((g) => g.index);
+}
+
+// 回填/重写提示词后，把已有批次的标签补回来
+function withBatchTags(text) {
+  let out = String(text || '');
+  batchState.groups.slice().sort((a, b) => a.index - b.index).forEach((g) => {
+    if (!g.refs.length) return;
+    const tag = batchTag(g.index);
+    if (!out.includes(tag)) out = (out.trim() ? out.trimEnd() + '\n' : '') + tag;
+  });
+  return out;
+}
+
 function batchRuns() {
   const gs = batchState.groups;
   if (!gs.length || gs.some((g) => !g.refs.length)) return 0;
@@ -368,7 +391,7 @@ function clearBatchGroup(idx) {
 
 function insertBatchTag(idx) {
   if (batchState.running) { toast('批量生成进行中'); return; }
-  const tag = '【批量' + idx + '】';
+  const tag = batchTag(idx);
   if (videoState.prompt.includes(tag)) { toast(tag + ' 已在提示词中'); return; }
   videoState.prompt = (videoState.prompt.trim() ? videoState.prompt.trimEnd() + '\n' : '') + tag;
   render();
@@ -388,23 +411,30 @@ function pickBatchRefs(idx) {
       const dataUrl = await readFileAsDataUrl(file);
       g.refs.push({ dataUrl, name: file.name });
     }
+    // 选完素材后自动补插标签，避免输入法提交旧文本后标签丢失
+    if (g.refs.length && !videoState.prompt.includes(batchTag(idx))) {
+      videoState.prompt = (videoState.prompt.trim() ? videoState.prompt.trimEnd() + '\n' : '') + batchTag(idx);
+    }
     toast('批量' + idx + ' 已选 ' + g.refs.length + ' 个素材');
     render();
   };
   input.click();
 }
 
-function batchCardHtml() {
+function batchGroupsHtml() {
   const running = batchState.running;
-  const runs = batchRuns();
-  const groupsHtml = batchState.groups.length
+  const missing = new Set(batchMissingTags());
+  return batchState.groups.length
     ? batchState.groups.map((g) => {
         const thumbs = g.refs.map((r, i) => `<div class="ref-item"><img src="${esc(r.dataUrl)}" alt=""><span class="del" data-del-batch="${g.index}" data-del-i="${i}">✕</span></div>`).join('');
+        const isMissing = missing.has(g.index);
         return `<div class="batch-group">
           <div class="row-between">
-            <span class="batch-tag">【批量${g.index}】</span>
+            <span class="row" style="gap:8px">
+              <button class="batch-tag ${isMissing ? 'missing' : ''}" data-tag-batch="${g.index}" title="点击插入提示词" ${running ? 'disabled' : ''}>【批量${g.index}】</button>
+              <span class="batch-hint muted small" id="v-batch-hint-${g.index}">${isMissing ? '未插入提示词 · 点左侧标签插入' : ''}</span>
+            </span>
             <span class="row">
-              <button class="ghost-btn" style="padding:5px 9px;font-size:12px" data-tag-batch="${g.index}" ${running ? 'disabled' : ''}>插入标签</button>
               <button class="ghost-btn" style="padding:5px 9px;font-size:12px" data-clear-batch="${g.index}" ${running ? 'disabled' : ''}>清空</button>
               <button class="ghost-btn danger-btn" style="padding:5px 9px;font-size:12px" data-remove-batch="${g.index}" ${running ? 'disabled' : ''}>删除</button>
             </span>
@@ -416,26 +446,64 @@ function batchCardHtml() {
         </div>`;
       }).join('')
     : '<div class="muted small">还没有批次，点右上角「＋ 批次」添加。</div>';
+}
+
+function batchSummaryText() {
+  const runs = batchRuns();
+  const missing = batchMissingTags();
+  if (!batchState.groups.length) return '';
+  if (missing.length) return `批次 ${missing.join('、')} 未插入提示词，点标签补插`;
+  if (!runs) return '有批次还没有素材';
+  return `将生成 ${runs} 条（各批次最少 ${runs} 个素材）`;
+}
+
+// 输入提示词时只刷新批量卡片的状态，不整页重绘以免打断输入
+function refreshBatchGate() {
+  const btn = document.getElementById('v-batch-run');
+  if (!btn) return;
+  const runs = batchRuns();
+  const missing = batchMissingTags();
+  if (batchState.running) {
+    btn.disabled = true;
+    btn.textContent = '批量生成中…';
+    return;
+  }
+  btn.disabled = !batchState.groups.length || !runs || missing.length > 0 || videoState.running;
+  btn.textContent = missing.length ? '批量标签未插入' : (runs ? `批量生成 ${runs} 条` : '批量生成');
+  const sum = document.getElementById('v-batch-summary');
+  if (sum) sum.textContent = batchSummaryText();
+  const text = String(videoState.prompt || '');
+  batchState.groups.forEach((g) => {
+    const hasTag = text.includes(batchTag(g.index));
+    const chip = document.querySelector(`[data-tag-batch="${g.index}"].batch-tag`);
+    if (chip) chip.classList.toggle('missing', !hasTag && !!g.refs.length);
+    const hint = document.getElementById('v-batch-hint-' + g.index);
+    if (hint) hint.textContent = (!hasTag && g.refs.length) ? '未插入提示词 · 点左侧标签插入' : '';
+  });
+}
+
+function batchCardHtml() {
+  const running = batchState.running;
+  const runs = batchRuns();
+  const missing = batchMissingTags();
   return `<div class="card">
     <div class="row-between">
       <h4 style="margin:0">批量生成</h4>
       <button class="ghost-btn" id="v-batch-add" ${running || batchState.groups.length >= 9 ? 'disabled' : ''}>＋ 批次</button>
     </div>
     <div class="muted small" style="margin:6px 0 10px">每轮从各批次各取 1 个素材，生成「最少批次素材数」条视频；提示词可插入【批量N】做标记（提交前自动去除）。</div>
-    <div id="v-batch-groups">${groupsHtml}</div>
-    <div class="muted small mt" id="v-batch-summary">${batchState.groups.length ? (runs ? `将生成 ${runs} 条（各批次最少 ${runs} 个素材）` : '有批次还没有素材') : ''}</div>
+    <div id="v-batch-groups">${batchGroupsHtml()}</div>
+    <div class="muted small mt" id="v-batch-summary">${batchSummaryText()}</div>
     <div class="section" id="v-batch-progress" ${(running || batchState.label) ? '' : 'hidden'}>
       <div class="progress"><div class="progress-bar"><i></i></div></div>
       <div class="muted small" id="v-batch-status">${esc(batchState.label || '')}</div>
     </div>
-    <button class="primary-btn mt" id="v-batch-run" ${(!batchState.groups.length || running || !runs || videoState.running) ? 'disabled' : ''}>${running ? '批量生成中…' : (runs ? `批量生成 ${runs} 条` : '批量生成')}</button>
+    <button class="primary-btn mt" id="v-batch-run" ${(!batchState.groups.length || running || !runs || missing.length || videoState.running) ? 'disabled' : ''}>${running ? '批量生成中…' : (missing.length ? '批量标签未插入' : (runs ? `批量生成 ${runs} 条` : '批量生成'))}</button>
     <div class="result-grid cols-2 mt" id="v-batch-files"></div>
   </div>`;
 }
 
-function bindBatch() {
-  const add = $('#v-batch-add');
-  if (add) add.addEventListener('click', addBatchGroup);
+function bindBatchGroups() {
   $$('[data-add-batch]').forEach((b) => b.addEventListener('click', () => pickBatchRefs(parseInt(b.dataset.addBatch, 10))));
   $$('[data-tag-batch]').forEach((b) => b.addEventListener('click', () => insertBatchTag(parseInt(b.dataset.tagBatch, 10))));
   $$('[data-clear-batch]').forEach((b) => b.addEventListener('click', () => clearBatchGroup(parseInt(b.dataset.clearBatch, 10))));
@@ -446,6 +514,12 @@ function bindBatch() {
     const g = batchState.groups.find((x) => x.index === idx);
     if (g) { g.refs.splice(i, 1); render(); }
   }));
+}
+
+function bindBatch() {
+  const add = $('#v-batch-add');
+  if (add) add.addEventListener('click', addBatchGroup);
+  bindBatchGroups();
   const run = $('#v-batch-run');
   if (run) run.addEventListener('click', runBatchVideo);
   const filesBox = $('#v-batch-files');
@@ -523,7 +597,19 @@ function renderVideo() {
     </div>
   `;
 
-  $('#v-prompt').addEventListener('input', (e) => { videoState.prompt = e.target.value; });
+  $('#v-prompt').addEventListener('input', (e) => {
+    const prev = videoState.prompt;
+    const val = e.target.value;
+    videoState.prompt = val;
+    if (prev.trim() && !val.trim() && batchState.groups.some((g) => g.refs.length)) {
+      batchState.groups.forEach((g) => { g.refs = []; });
+      batchState.label = '';
+      const box = document.getElementById('v-batch-groups');
+      if (box) { box.innerHTML = batchGroupsHtml(); bindBatchGroups(); }
+      toast('提示词已清空，批次素材已同步清空', 2500);
+    }
+    refreshBatchGate();
+  });
   $('#v-full').addEventListener('click', () => {
     const ta = $('#v-prompt');
     ta.style.minHeight = ta.style.minHeight === '240px' ? '96px' : '240px';
@@ -688,10 +774,10 @@ async function runBatchVideo() {
   if (!runs) { toast('先给每个批次选素材'); return; }
   const promptClean = stripBatchTags(videoState.prompt);
   if (!promptClean) { toast('先写提示词'); return; }
+  const missing = batchMissingTags();
+  if (missing.length) { toast('批次 ' + missing.join('、') + ' 未插入提示词，先点标签插入'); return; }
 
   const model = modelById(videoModels(), videoState.model);
-  const modeMeta = model ? (model.modes.find((m) => m.name === videoState.mode) || model.modes[0]) : null;
-  const maxRefs = (modeMeta && modeMeta.references && modeMeta.references.max) || 14;
 
   batchState.running = true;
   batchState.done = 0;
@@ -719,16 +805,20 @@ async function runBatchVideo() {
       setBatchStatus(`第 ${i + 1}/${runs} 条 · 上传素材`);
       const roundRefs = sampled.map((arr) => arr[i]).filter(Boolean);
       const allRefs = [...roundRefs, ...videoState.refs];
+      const refCount = allRefs.length;
+      const mode = refCount > 2 ? 'm2v' : (refCount > 0 ? 'first_last_frame' : 't2v');
+      const modeObj = model ? model.modes.find((m) => m.name === mode) : null;
+      const maxRefs = (modeObj && modeObj.references && modeObj.references.max) || refCount || 1;
+      const limitedRefs = allRefs.slice(0, maxRefs);
       const refIds = [];
-      for (const r of allRefs) {
+      for (const r of limitedRefs) {
         if (r.resourceId) { refIds.push(r.resourceId); continue; }
         if (!r.dataUrl) continue;
         const up = await api('POST', '/api/upload', { base64: r.dataUrl, name: r.name || 'ref.jpg', projectId: store.canvas.projectId });
         r.resourceId = up.data.resourceId;
         refIds.push(r.resourceId);
       }
-      const finalRefs = refIds.slice(0, maxRefs);
-      const mode = finalRefs.length > 2 ? 'm2v' : (finalRefs.length > 0 ? 'first_last_frame' : 't2v');
+      const finalRefs = refIds;
       const sub = await api('POST', '/api/node/video', {
         projectId: store.canvas.projectId,
         model: videoState.model,
@@ -846,7 +936,7 @@ async function reuseVideoNode(nodeId) {
     });
     const d = r.data || {};
     if (!d.prompt && !(d.references || []).length) throw new Error('没有可复用的参数');
-    videoState.prompt = d.prompt || '';
+    videoState.prompt = withBatchTags(d.prompt || '');
     const models = videoModels();
     const model = models.find((m) => m.model === d.model);
     if (model) {

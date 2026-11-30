@@ -213,5 +213,8 @@ select { appearance: none; }
 
 /* 批量生成 */
 .batch-group { border: 1px solid var(--border); border-radius: 10px; padding: 8px; margin-bottom: 8px; background: var(--surface); }
-.batch-tag { font-size: 13px; color: var(--accent2); font-weight: 600; }
+.batch-tag { font-size: 13px; color: var(--accent2); font-weight: 600; background: none; border: 0; padding: 0; font-family: inherit; cursor: pointer; }
+.batch-tag.missing { color: var(--warn); text-decoration: underline dashed; }
+.batch-tag:disabled { cursor: default; opacity: .6; }
+.batch-hint { color: var(--warn); }
 button.ref-add:disabled, .ghost-btn:disabled, .primary-btn:disabled { opacity: .45; cursor: default; }
