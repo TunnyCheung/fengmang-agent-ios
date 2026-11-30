@@ -317,6 +317,7 @@ const videoState = {
 const batchState = {
   groups: [],      // [{ index:1, refs:[{dataUrl,name,resourceId?}] }]
   running: false,
+  cancel: false,
   done: 0,
   total: 0,
   label: '',
@@ -453,7 +454,7 @@ function batchSummaryText() {
   const missing = batchMissingTags();
   if (!batchState.groups.length) return '';
   if (missing.length) return `批次 ${missing.join('、')} 未插入提示词，点标签补插`;
-  if (!runs) return '有批次还没有素材';
+  if (!runs) return '有批次还没有素材，批量素材未选全';
   return `将生成 ${runs} 条（各批次最少 ${runs} 个素材）`;
 }
 
@@ -464,12 +465,12 @@ function refreshBatchGate() {
   const runs = batchRuns();
   const missing = batchMissingTags();
   if (batchState.running) {
-    btn.disabled = true;
-    btn.textContent = '批量生成中…';
+    btn.disabled = false;
+    btn.textContent = '停止批量';
     return;
   }
   btn.disabled = !batchState.groups.length || !runs || missing.length > 0 || videoState.running;
-  btn.textContent = missing.length ? '批量标签未插入' : (runs ? `批量生成 ${runs} 条` : '批量生成');
+  btn.textContent = missing.length ? '批量标签未插入' : (runs ? `批量生成 ${runs} 条` : (batchState.groups.length ? '批量素材未选全' : '批量生成'));
   const sum = document.getElementById('v-batch-summary');
   if (sum) sum.textContent = batchSummaryText();
   const text = String(videoState.prompt || '');
@@ -498,7 +499,7 @@ function batchCardHtml() {
       <div class="progress"><div class="progress-bar"><i></i></div></div>
       <div class="muted small" id="v-batch-status">${esc(batchState.label || '')}</div>
     </div>
-    <button class="primary-btn mt" id="v-batch-run" ${(!batchState.groups.length || running || !runs || missing.length || videoState.running) ? 'disabled' : ''}>${running ? '批量生成中…' : (missing.length ? '批量标签未插入' : (runs ? `批量生成 ${runs} 条` : '批量生成'))}</button>
+    <button class="primary-btn mt" id="v-batch-run" ${(!batchState.groups.length || !running && (!runs || missing.length || videoState.running)) ? 'disabled' : ''}>${running ? '停止批量' : (missing.length ? '批量标签未插入' : (runs ? `批量生成 ${runs} 条` : (batchState.groups.length ? '批量素材未选全' : '批量生成')))}</button>
     <div class="result-grid cols-2 mt" id="v-batch-files"></div>
   </div>`;
 }
@@ -521,7 +522,7 @@ function bindBatch() {
   if (add) add.addEventListener('click', addBatchGroup);
   bindBatchGroups();
   const run = $('#v-batch-run');
-  if (run) run.addEventListener('click', runBatchVideo);
+  if (run) run.onclick = () => (batchState.running ? stopBatchVideo() : runBatchVideo());
   const filesBox = $('#v-batch-files');
   if (filesBox && batchState.files.length) renderFiles('v-batch-files', batchState.files, 'video');
 }
@@ -780,6 +781,7 @@ async function runBatchVideo() {
   const model = modelById(videoModels(), videoState.model);
 
   batchState.running = true;
+  batchState.cancel = false;
   batchState.done = 0;
   batchState.total = runs;
   batchState.files = [];
@@ -835,19 +837,28 @@ async function runBatchVideo() {
       done += 1;
       batchState.done = done;
       setBatchStatus(`第 ${i + 1}/${runs} 条 · 完成 ✓`);
+      if (batchState.cancel) { batchState.label = `已停止：完成 ${done} 条`; break; }
       if (i < runs - 1) await sleep(4000);
     }
-    batchState.label = `完成：成功 ${done} 条` + (failed ? ` · 失败 ${failed} 条` : '');
+    if (!batchState.cancel) batchState.label = `完成：成功 ${done} 条` + (failed ? ` · 失败 ${failed} 条` : '');
   } catch (e) {
     failed += 1;
     batchState.label = `已中断：成功 ${done} 条${failed ? ' · 失败 ' + failed : ''}（${e.message}）`;
     toast('批量中断：' + e.message, 4000);
   } finally {
     batchState.running = false;
+    batchState.cancel = false;
     videoState.historyLoaded = false;
     render();
     toast(batchState.label, 4500);
   }
+}
+
+function stopBatchVideo() {
+  if (!batchState.running) return;
+  batchState.cancel = true;
+  setBatchStatus('当前这条完成后停止…');
+  refreshBatchGate();
 }
 
 function setBatchStatus(msg) {
